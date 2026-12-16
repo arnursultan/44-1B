@@ -1,3 +1,4 @@
+
 import asyncio
 import os
 
@@ -193,3 +194,124 @@ async def process_course(message: Message, state: FSMContext):
     )
 
     await state.clear()
+    await message.answer(
+        f"Заявка №{application_id} сохранена.\n"
+        f"Имя: {data['name']}\n"
+        f"Возраст: {data['age']}\n"
+        f"Курс: {course}"
+    )
+
+
+@dp.message(Command("my"))
+async def show_my_applications(message: Message):
+    rows = await get_user_applications(message.from_user.id)
+
+    if not rows:
+        await message.answer("У вас пока нет заявок. Создать: /apply")
+        return
+
+    lines = ["Ваши заявки:"]
+
+    for application_id, name, age, course, created_at in rows:
+        lines.append(
+            f"№{application_id}: {name}, {age} лет — {course} ({created_at})"
+        )
+
+    await message.answer("\n".join(lines))
+
+
+@dp.message(Command("get"))
+async def show_application(message: Message):
+    application_id = parse_application_id(message)
+
+    if application_id is None:
+        await message.answer("Укажите ID заявки: /get 3")
+        return
+
+    row = await get_application(message.from_user.id, application_id)
+
+    if row is None:
+        await message.answer("Заявка не найдена.")
+        return
+
+    _, name, age, course, created_at = row
+
+    await message.answer(
+        f"Заявка №{application_id}\n"
+        f"Имя: {name}\n"
+        f"Возраст: {age}\n"
+        f"Курс: {course}\n"
+        f"Создана: {created_at}"
+    )
+
+
+@dp.message(Command("edit"))
+async def start_edit_course(message: Message, state: FSMContext):
+    application_id = parse_application_id(message)
+
+    if application_id is None:
+        await message.answer("Укажите ID заявки: /edit 3")
+        return
+
+    row = await get_application(message.from_user.id, application_id)
+
+    if row is None:
+        await message.answer("Заявка не найдена.")
+        return
+
+    await state.clear()
+    await state.update_data(application_id=application_id)
+    await state.set_state(EditCourseForm.course)
+    await message.answer("Введите новое название курса. Для отмены отправьте /cancel.")
+
+
+@dp.message(EditCourseForm.course, F.text)
+async def save_new_course(message: Message, state: FSMContext):
+    course = message.text.strip()
+
+    if len(course) < 2:
+        await message.answer("Название курса должно быть не короче 2 символов.")
+        return
+
+    data = await state.get_data()
+
+    await update_course(
+        user_id=message.from_user.id,
+        application_id=data["application_id"],
+        course=course,
+    )
+
+    await state.clear()
+    await message.answer("Курс в заявке обновлён.")
+
+
+@dp.message(Command("delete"))
+async def remove_application(message: Message):
+    application_id = parse_application_id(message)
+
+    if application_id is None:
+        await message.answer("Укажите ID заявки: /delete 3")
+        return
+
+    deleted = await delete_application(message.from_user.id, application_id)
+
+    if deleted == 0:
+        await message.answer("Заявка не найдена.")
+        return
+
+    await message.answer(f"Заявка №{application_id} удалена.")
+
+
+async def main():
+    token = os.getenv("BOT_TOKEN")
+
+    if not token:
+        raise RuntimeError("BOT_TOKEN не найден. Проверьте файл .env.")
+
+    await init_db()
+
+    bot = Bot(token=token)
+    await dp.start_polling(bot)
+
+if __name__ == "__main__":
+    asyncio.run(main())
