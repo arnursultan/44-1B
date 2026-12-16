@@ -225,7 +225,7 @@ async def show_application(message: Message):
     application_id = parse_application_id(message)
 
     if application_id is None:
-        await message.answer("Укажите ID заявки: /get 3")
+        await message.answer("Укажите ID заявки: /get 7")
         return
 
     row = await get_application(message.from_user.id, application_id)
@@ -250,7 +250,7 @@ async def start_edit_course(message: Message, state: FSMContext):
     application_id = parse_application_id(message)
 
     if application_id is None:
-        await message.answer("Укажите ID заявки: /edit 3")
+        await message.answer("Укажите ID заявки: /edit 7")
         return
 
     row = await get_application(message.from_user.id, application_id)
@@ -290,7 +290,7 @@ async def remove_application(message: Message):
     application_id = parse_application_id(message)
 
     if application_id is None:
-        await message.answer("Укажите ID заявки: /delete 3")
+        await message.answer("Укажите ID заявки: /delete 7")
         return
 
     deleted = await delete_application(message.from_user.id, application_id)
