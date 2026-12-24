@@ -17,12 +17,16 @@ from aiogram.types import (
 
 
 dp = Dispatcher()
+logger = logging.getLogger(__name__)
 
 
 def contact_keyboard():
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="📱 Отправить мой контакт", request_contact=True)],
+            [KeyboardButton(
+                text="📱 Отправить мой контакт",
+                request_contact=True,
+            )],
             [KeyboardButton(text="Отмена")],
         ],
         resize_keyboard=True,
@@ -30,71 +34,101 @@ def contact_keyboard():
     )
 
 
-@dp.message(CommandStart())
-async def start(message: Message, command: CommandObject):
-    if command.args == "apply":
-        await message.answer(
-            "Чтобы оставить заявку, нажмите кнопку и отправьте свой контакт.",
-            reply_markup=contact_keyboard(),
-        )
-    elif command.args == "course":
-        await message.answer(
-            "Курс Python для начинающих 🐍\n\n"
-            "• Основы Python\n"
-            "• Практические задания\n"
-            "• Учебный проект\n"
-            "• Онлайн-формат\n\n"
-            "Для записи нажмите /apply."
-        )
-    else:
-        await message.answer(
-            "Привет! Я бот курса Python.\n"
-            "Узнать о курсе: /course\n"
-            "Записаться: /apply"
-        )
-
-
-@dp.message(Command("course"))
-async def course_info(message: Message):
-    await message.answer(
-        "Курс Python для начинающих 🐍\n\n"
-        "• Основы Python\n"
-        "• Практические задания\n"
-        "• Учебный проект\n"
-        "• Онлайн-формат"
-    )
-
-
-@dp.message(Command("apply"))
-async def apply(message: Message):
+async def ask_for_contact(message: Message):
     await message.answer(
         "Чтобы оставить заявку, нажмите кнопку и отправьте свой контакт.",
         reply_markup=contact_keyboard(),
     )
 
 
-@dp.message(F.contact)
-async def receive_contact(message: Message):
-    contact = message.contact
+@dp.message(CommandStart())
+async def start(message: Message, command: CommandObject):
+    if command.args == "apply":
+        await ask_for_contact(message)
+        return
 
-    if contact.user_id != message.from_user.id:
+    if command.args == "course":
         await message.answer(
-            "Пожалуйста, отправьте именно свой контакт кнопкой ниже.",
-            reply_markup=contact_keyboard(),
+            "Курс Python для начинающих 🐍\n\n"
+            "• основы языка и практика;\n"
+            "• задачи после каждой темы;\n"
+            "• итоговый учебный проект;\n"
+            "• онлайн-формат.\n\n"
+            "Чтобы оставить заявку, напишите /apply."
         )
         return
 
     await message.answer(
-        "Спасибо! Заявка принята. Мы свяжемся с вами.",
+        "Привет! Я бот курса Python.\n\n"
+        "Узнать о программе: /course\n"
+        "Оставить заявку: /apply"
+    )
+
+
+@dp.message(Command("course"))
+async def course_info(message: Message):
+    await message.answer(
+        "Курс Python для начинающих 🐍\n\n"
+        "Изучим основы языка, решим практические задачи "
+        "и создадим учебный проект.\n\n"
+        "Для записи напишите /apply."
+    )
+
+
+@dp.message(Command("apply"))
+async def apply(message: Message):
+    await ask_for_contact(message)
+
+
+@dp.message(F.contact)
+async def receive_contact(message: Message, bot: Bot):
+    contact = message.contact
+
+    if contact.user_id != message.from_user.id:
+        await message.answer(
+            "Пожалуйста, отправьте свой контакт кнопкой ниже.",
+            reply_markup=contact_keyboard(),
+        )
+        return
+
+    admin_chat_id = os.getenv("ADMIN_CHAT_ID")
+    if admin_chat_id:
+        try:
+            await bot.send_message(
+                int(admin_chat_id),
+                "Новая заявка на курс Python\n"
+                f"Имя: {message.from_user.full_name}\n"
+                f"Telegram: @{message.from_user.username or 'не указан'}\n"
+                f"Телефон: {contact.phone_number}",
+            )
+        except (ValueError, Exception):
+            logger.exception("Не удалось отправить заявку администратору")
+            await message.answer(
+                "Контакт получил, но не смог передать заявку администратору. "
+                "Попробуйте позже.",
+                reply_markup=ReplyKeyboardRemove(),
+            )
+            return
+
+    await message.answer(
+        "Спасибо! Заявка отправлена. Мы свяжемся с вами.",
         reply_markup=ReplyKeyboardRemove(),
     )
 
 
+@dp.message(Command("cancel"))
 @dp.message(F.text == "Отмена")
-async def cancel_application(message: Message):
+async def cancel(message: Message):
     await message.answer(
-        "Запись отменена.",
+        "Хорошо, запись отменена.",
         reply_markup=ReplyKeyboardRemove(),
+    )
+
+
+@dp.message()
+async def other_message(message: Message):
+    await message.answer(
+        "Выберите действие: /course — узнать о курсе, /apply — записаться."
     )
 
 
@@ -131,32 +165,27 @@ class handler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
 
-        token = os.environ.get("BOT_TOKEN")
-        webhook_secret = os.environ.get("WEBHOOK_SECRET")
+        token = os.getenv("BOT_TOKEN")
+        secret = os.getenv("WEBHOOK_SECRET")
 
-        if not token or not webhook_secret:
+        if not token or not secret:
             self.send_error(500, "Bot environment variables are missing")
             return
 
-        received_secret = self.headers.get(
-            "X-Telegram-Bot-Api-Secret-Token"
-        )
-        if received_secret != webhook_secret:
+        if self.headers.get("X-Telegram-Bot-Api-Secret-Token") != secret:
             self.send_error(403, "Invalid webhook secret")
             return
 
         try:
-            content_length = int(self.headers.get("Content-Length", "0"))
-            update_data = json.loads(self.rfile.read(content_length))
-
+            length = int(self.headers.get("Content-Length", "0"))
+            update_data = json.loads(self.rfile.read(length))
             asyncio.run(process_update(token, update_data))
 
             self.send_response(200)
             self.end_headers()
             self.wfile.write(b"OK")
-
         except (ValueError, json.JSONDecodeError):
             self.send_error(400, "Invalid JSON")
         except Exception:
-            logging.exception("Webhook processing failed")
+            logger.exception("Ошибка обработки webhook")
             self.send_error(500, "Could not process update")
