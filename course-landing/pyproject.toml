@@ -1,2 +1,7 @@
+[project]
+name = "course-landing-bot"
+version = "0.1.0"
+dependencies = ["aiogram"]
+
 [tool.vercel]
 entrypoint = "api.webhook:handler"
