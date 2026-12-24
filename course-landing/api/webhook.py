@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler
 from aiogram import Bot, Dispatcher
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import Message, Update
+from pathlib import Path
 
 dp = Dispatcher()
 
@@ -43,6 +44,19 @@ async def process_update(token: str, update_data: dict):
         await bot.session.close()
 
 class handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/":
+            self.send_error(404)
+            return
+
+        html_path = Path(__file__).resolve().parent.parent / "index.html"
+        html = html_path.read_bytes()
+
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(html)
+
     def do_POST(self):
         token = os.environ.get("BOT_TOKEN")
         webhook_secret  = os.environ.get("WEBHOOK_SECRET")
